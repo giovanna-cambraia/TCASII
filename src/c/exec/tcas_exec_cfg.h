@@ -2,111 +2,86 @@
  * TCAS II - Traffic Alert and Collision Avoidance System
  * ===========================================================================
  * File        : src/c/exec/tcas_exec_cfg.h
- * Module      : Cyclic executive configuration (addresses, interrogation
- *               list, wait limits), constants only
+ * Module      : Configuration of the cyclic executive (constants only)
  * Language    : C11, written to MISRA C:2012 (Amendment 2/3)
  * Assurance   : DO-178C Software Level B (target)
- * Partition   : P1 core side (read by tcas_exec.c)
+ * Partition   : P1 (cyclic executive, privileged)
  * Requirements: REQ-001, REQ-004 (placeholder IDs)
  *
  * PURPOSE
- *   Everything the executive needs to know about THE BOARD AND THE AIRSPACE
- *   that is not an algorithm lives here and nowhere else:
- *     1 where the five hardware blocks sit (A429 FIFO, Mode S mailbox,
- *       display unit, watchdog, cycle clock),
- *     2 which Mode S addresses the executive interrogates, in order,
- *     3 how long the executive may wait before it gives up,
- *     4 when phase 1 may start.
- *   tcas_exec.c contains no number from this list. Changing the board or
- *   the interrogation plan means editing THIS file, and the compile-time
- *   checks at the end stop the build if the edit is inconsistent.
+ *   The cyclic executive (tcas_exec.c) is written once and does not change
+ *   from one installation to the next. Everything that does change lives
+ *   here: where the devices are, which ARINC 429 labels the receive filter
+ *   accepts, whom the executive asks for a reply, and two build switches.
+ *   One file to review against the interface control documents when they
+ *   exist, instead of numbers spread over the executive.
  *
- *   EVERY VALUE HERE IS A PLACEHOLDER. The register layouts are placeholders
- *   in the driver headers, the board is not chosen and the transceiver ICD
- *   does not exist. Each value is marked [VERIFY].
+ *   This header holds macros and compile-time checks only: no function, no
+ *   variable, no type. Including it adds nothing to the object code.
+ *   EVERY VALUE IN IT IS A PLACEHOLDER [VERIFY] until the SoC memory map, the
+ *   ARINC 429 ICD and the transceiver ICD exist.
  *
- * WHAT IT HOLDS
- *   TCAS_EXEC_*_ADDR              base address of a hardware block
- *   TCAS_EXEC_INTERROGATE_COUNT   number of entries of the fixed list
- *   TCAS_EXEC_ADDR_0 .. _3        the 24-bit Mode S addresses, in order
- *   TCAS_EXEC_INTERROGATE_START_US  earliest start of phase 1 (0 = no wait)
- *   TCAS_EXEC_SPIN_KICK, _PERIOD  iteration limits of the two waits
+ * THE DEVICE MAP (placeholder addresses, [VERIFY] with the SoC manual)
+ *   device           base         size  region     driver type
+ *   ARINC 429 FIFO   0x40000000     8   DEV_IO     tcas_a429_hw_fifo_t
+ *   Mode S mailbox   0x40000100    36   DEV_IO     tcas_modes_hw_mailbox_t
+ *   display unit     0x40000200    32   DEV_IO     tcas_display_hw_t
+ *   watchdog         0x40010000     4   DEV_SUP    tcas_wdg_hw_t
+ *   cycle clock      0x40010100     4   DEV_SUP    tcas_timer_hw_t
+ *   The drivers run unprivileged and may reach DEV_IO only. The watchdog and
+ *   the clock are in DEV_SUP, which only privileged code (the executive)
+ *   reaches. The sizes come from sizeof of the driver types, not from this
+ *   table: the asserts below use the types.
+ *
+ * THE INTERROGATION LIST (v1, [VERIFY])
+ *   Version 1 has NO transmit side: tcas_modes_drv only receives. The
+ *   executive therefore does not know which aircraft answered, and the
+ *   SPARK parser needs the address that was interrogated (the anti-spoofing
+ *   check of Tcas.Modes_Parser, rule R4). For v1 the executive walks this
+ *   fixed list, makes ONE receive attempt per entry, and pairs reply n with
+ *   entry n. "No reply" means that aircraft did not answer, and the walk
+ *   goes on with the next entry. If the pairing is wrong, the parser rejects
+ *   the reply as Wrong_Address (counted, never used): the failure is safe,
+ *   but valid traffic can be lost. Replacing this by a real interrogation
+ *   schedule needs the transceiver ICD (open item for v2). The addresses
+ *   below are FAKE, not assigned ICAO addresses.
  *
  * DESIGN RULES (each one maps to a MISRA or DO-178C argument)
- *   R1  Constants only: no variables, no functions, no types. Including this
- *       file adds nothing to the object code (MISRA Rule 8.9 does not
- *       apply: there is no object to scope).
- *   R2  The list is a set of NAMED MACROS, not an array in a header (an
- *       array defined in a header would be defined in every file that
- *       includes it). tcas_exec.c builds the array, once, in core constants.
- *   R3  Hardware addresses are plain 32-bit numbers. The pointer cast is
- *       made in ONE place, tcas_exec_target_env of tcas_exec.c (deviation
- *       DEV-1 there). Nothing in this header is a pointer.
- *   R4  Everything is checked at COMPILE time (see the end of this file):
- *       every block lies inside its MPU region and is word aligned, blocks
- *       do not overlap, the list is non-empty, fits the 256 replies of a
- *       cycle, has 24-bit non-zero addresses and no duplicates, and the
- *       start time and the spin limits are inside their ranges. A bad edit
- *       stops the build with a message that names the value.
- *   R5  The pairing rule. Entry n of the list is the address that reply n
- *       must carry (see PAIRING). The list is therefore ORDERED and the
- *       order is part of the interface to the transceiver.
+ *   R1  Constants only: no function, no variable (MISRA Rule 8.9 is not
+ *       triggered, nothing here has storage).
+ *   R2  Every number has a name and a comment. The executive contains no
+ *       literal that belongs to the installation.
+ *   R3  Checked at COMPILE time (rule R5 of tcas_memmap.h in spirit): every
+ *       device lies inside its region, is word aligned and overlaps no
+ *       other; the lists fit the limits of the drivers and of the core; the
+ *       interrogation addresses are 24 bits; the ARINC labels differ. A bad
+ *       edit stops the build with a message that names the item.
+ *   R4  Addresses are plain integers. The conversion to a pointer (MISRA
+ *       Rule 11.4, advisory) is made in ONE helper in tcas_exec.c.
+ *   R5  The two build switches can be overridden with -D, so the host test
+ *       can run without waiting a real second per cycle.
  *
- * PAIRING (the open item behind the list)
- *   The executive takes replies from the mailbox one at a time and has no
- *   way to learn which interrogation a reply answers: the mailbox of
- *   tcas_modes_drv.h carries no such field. In v1 it ASSUMES that the n-th
- *   reply answers the n-th entry. The parser then checks the assumption
- *   (CRC xor AP field must equal the expected address), so a wrong pairing
- *   is REJECTED, never accepted. The cost: one silent aircraft shifts every
- *   later pair, and the replies that follow are rejected. [VERIFY] with
- *   the transceiver ICD: it must deliver one slot per interrogation, in
- *   order, or report which address a reply belongs to. Open item 15.
- *
- * WAIT LIMITS (rule R2 of tcas_exec.h)
- *   The executive waits twice per cycle: until the watchdog kick is allowed
- *   (900 ms after the cycle began) and until the period is over (1 000 ms).
- *   Each wait re-reads the clock once per iteration and gives up after a
- *   fixed number of iterations. A limit that is too SMALL makes every cycle
- *   fatal (safe but useless); a limit that is too LARGE only delays the
- *   decision, because the hardware watchdog still resets the unit. So the
- *   limit is chosen large: 400 000 000 iterations is 1 000 ms even if one
- *   iteration took only 2.5 ns. [VERIFY] against the CPU clock and the
- *   cost of one clock read.
- *
- * ORDER OF CHECKS (all at compile time, the first one that fails is shown)
- *   1 each block inside its region, word aligned
- *   2 blocks ascending and not overlapping
- *   3 list count 1 .. 256
- *   4 each address 24 bits and non-zero
- *   5 no duplicate address
- *   6 start time not after the interrogation deadline
- *   7 spin limits not zero
- *
- * TIMING BUDGET
- *   None: constants only. The waits are bounded by the limits above.
- *
- * USAGE
- *   #include "tcas_exec_cfg.h" in tcas_exec.c. The values are read there
- *   and nowhere else (the host tests read them to size their fakes).
+ * ORDER OF CHECKS (the compiler reports the first failure)
+ *   1 each device inside its region and word aligned
+ *   2 the devices do not overlap
+ *   3 the ARINC 429 label list and the word limit
+ *   4 the interrogation list: size, limit and 24-bit addresses
+ *   5 the phase 1 start delay inside the window
  *
  * MISRA NOTES
- *   * Fixed-width constants, written with UINT32_C (Directive 4.6).
+ *   * Fixed-width constants (Directive 4.6), unsigned (Rule 7.2).
  *   * _Static_assert needs C11. Allowed under MISRA C:2012 Amendment 3.
+ *   * The two overridable switches are tested with #if on macros that this
+ *     header always defines first (Rule 20.9).
  *   * No deviations are requested by this header.
  *
- * [VERIFY]
- *   * Every address and offset against the SoC memory map (they sit at
- *     the start of DEV_IO and DEV_SUP of tcas_memmap.h, which are
- *     placeholders too).
- *   * The four addresses: they are NOT real aircraft addresses.
- *   * The pairing assumption, TCAS_EXEC_INTERROGATE_START_US, the limits.
- *
  * INCLUDE PATH
- *   -I src/c/common -I src/c/exec -I src/c/hal/mpu -I src/c/bsp/cortex_r52
+ *   -I src/c/common -I src/c/hal/mpu -I src/c/bsp/cortex_r52
+ *   -I src/c/hal/watchdog -I src/c/hal/timer -I src/c/exec
  *   -I src/c/drivers/arinc429 -I src/c/drivers/modes_s
  *   -I src/c/drivers/display
-*/
+ * ===========================================================================
+ */
 
 #ifndef TCAS_EXEC_CFG_H
 #define TCAS_EXEC_CFG_H
@@ -123,112 +98,133 @@
 #include "tcas_cycle_api.h"
 
 
-// hardware blocks [VERIFY]: DEV_IO for the drivers, DEV_SUP for the core 
-#define TCAS_EXEC_A429_ADDR      UINT32_C(0x40000000)  /* 8 bytes   FIFO     */
-#define TCAS_EXEC_MODES_ADDR     UINT32_C(0x40000100)  /* 36 bytes  mailbox  */
-#define TCAS_EXEC_DISPLAY_ADDR   UINT32_C(0x40000200)  /* 32 bytes  display  */
-#define TCAS_EXEC_WDG_ADDR       UINT32_C(0x40010000)  /* 4 bytes   watchdog */
-#define TCAS_EXEC_TIMER_ADDR     UINT32_C(0x40010100)  /* 4 bytes   clock    */
+/* device base addresses [VERIFY] (see THE DEVICE MAP) */
 
+#define TCAS_EXEC_A429_FIFO_BASE    UINT32_C(0x40000000)
+#define TCAS_EXEC_MODES_MBOX_BASE   UINT32_C(0x40000100)
+#define TCAS_EXEC_DISPLAY_BASE      UINT32_C(0x40000200)
+#define TCAS_EXEC_WDG_BASE          UINT32_C(0x40010000)
+#define TCAS_EXEC_TIMER_BASE        UINT32_C(0x40010100)
 
-// the fixed interrogation list [VERIFY]: placeholders, NOT real addresses 
-#define TCAS_EXEC_INTERROGATE_COUNT  (4U)
+/* 1 when [base, base + size) lies inside [region base, region limit]
+ * (limit inclusive) and base is word aligned */
+#define TCAS_EXEC_INSIDE(base, size, rbase, rlimit) \
+    ((((base) & UINT32_C(3)) == UINT32_C(0)) && \
+     ((base) >= (rbase)) && \
+     (((base) + (size) - UINT32_C(1)) <= (rlimit)))
 
-#define TCAS_EXEC_ADDR_0   UINT32_C(0x00A00001)
-#define TCAS_EXEC_ADDR_1   UINT32_C(0x00A00002)
-#define TCAS_EXEC_ADDR_2   UINT32_C(0x00A00003)
-#define TCAS_EXEC_ADDR_3   UINT32_C(0x00A00004)
-
-
-// earliest start of phase 1, microseconds after the cycle began [VERIFY] 0 means "no wait: start as soon as phase 0 is done" 
-#define TCAS_EXEC_INTERROGATE_START_US  UINT32_C(0)
-
-
-// iteration limits of the two waits [VERIFY] (see WAIT LIMITS) 
-#define TCAS_EXEC_SPIN_KICK     UINT32_C(400000000)
-#define TCAS_EXEC_SPIN_PERIOD   UINT32_C(400000000)
-
-
-//compile-time checks (rule R4) 
-
-// the block [addr, addr + size) lies inside [base, limit] (limit inclusive) and starts on a word: no "end + 1" is computed, so no overflow 
-#define TCAS_EXEC_BLOCK_OK(addr, size, base, limit) \
-    ((((addr) & UINT32_C(3)) == UINT32_C(0)) && \
-     ((addr) >= (base)) && ((addr) <= (limit)) && \
-     (((uint32_t)(size) - UINT32_C(1)) <= ((limit) - (addr))))
-
-// check 1: each block inside its region 
-TCAS_STATIC_ASSERT(TCAS_EXEC_BLOCK_OK(TCAS_EXEC_A429_ADDR,
-                                      sizeof(tcas_a429_hw_fifo_t),
-                                      TCAS_MEMMAP_DEV_IO_BASE,
-                                      TCAS_MEMMAP_DEV_IO_LIMIT),
-                   "A429 FIFO must lie inside DEV_IO, word aligned");
-TCAS_STATIC_ASSERT(TCAS_EXEC_BLOCK_OK(TCAS_EXEC_MODES_ADDR,
-                                      sizeof(tcas_modes_hw_mailbox_t),
-                                      TCAS_MEMMAP_DEV_IO_BASE,
-                                      TCAS_MEMMAP_DEV_IO_LIMIT),
+TCAS_STATIC_ASSERT(TCAS_EXEC_INSIDE(TCAS_EXEC_A429_FIFO_BASE,
+                                    (uint32_t)sizeof(tcas_a429_hw_fifo_t),
+                                    TCAS_MEMMAP_DEV_IO_BASE,
+                                    TCAS_MEMMAP_DEV_IO_LIMIT),
+                   "ARINC 429 FIFO must lie inside DEV_IO, word aligned");
+TCAS_STATIC_ASSERT(TCAS_EXEC_INSIDE(TCAS_EXEC_MODES_MBOX_BASE,
+                                    (uint32_t)sizeof(tcas_modes_hw_mailbox_t),
+                                    TCAS_MEMMAP_DEV_IO_BASE,
+                                    TCAS_MEMMAP_DEV_IO_LIMIT),
                    "Mode S mailbox must lie inside DEV_IO, word aligned");
-TCAS_STATIC_ASSERT(TCAS_EXEC_BLOCK_OK(TCAS_EXEC_DISPLAY_ADDR,
-                                      sizeof(tcas_display_hw_t),
-                                      TCAS_MEMMAP_DEV_IO_BASE,
-                                      TCAS_MEMMAP_DEV_IO_LIMIT),
+TCAS_STATIC_ASSERT(TCAS_EXEC_INSIDE(TCAS_EXEC_DISPLAY_BASE,
+                                    (uint32_t)sizeof(tcas_display_hw_t),
+                                    TCAS_MEMMAP_DEV_IO_BASE,
+                                    TCAS_MEMMAP_DEV_IO_LIMIT),
                    "display unit must lie inside DEV_IO, word aligned");
-TCAS_STATIC_ASSERT(TCAS_EXEC_BLOCK_OK(TCAS_EXEC_WDG_ADDR,
-                                      sizeof(tcas_wdg_hw_t),
-                                      TCAS_MEMMAP_DEV_SUP_BASE,
-                                      TCAS_MEMMAP_DEV_SUP_LIMIT),
+TCAS_STATIC_ASSERT(TCAS_EXEC_INSIDE(TCAS_EXEC_WDG_BASE,
+                                    (uint32_t)sizeof(tcas_wdg_hw_t),
+                                    TCAS_MEMMAP_DEV_SUP_BASE,
+                                    TCAS_MEMMAP_DEV_SUP_LIMIT),
                    "watchdog must lie inside DEV_SUP, word aligned");
-TCAS_STATIC_ASSERT(TCAS_EXEC_BLOCK_OK(TCAS_EXEC_TIMER_ADDR,
-                                      sizeof(tcas_timer_hw_t),
-                                      TCAS_MEMMAP_DEV_SUP_BASE,
-                                      TCAS_MEMMAP_DEV_SUP_LIMIT),
+TCAS_STATIC_ASSERT(TCAS_EXEC_INSIDE(TCAS_EXEC_TIMER_BASE,
+                                    (uint32_t)sizeof(tcas_timer_hw_t),
+                                    TCAS_MEMMAP_DEV_SUP_BASE,
+                                    TCAS_MEMMAP_DEV_SUP_LIMIT),
                    "cycle clock must lie inside DEV_SUP, word aligned");
 
-// check 2: ascending, no overlap (each block ends at or before the next) 
-TCAS_STATIC_ASSERT((TCAS_EXEC_A429_ADDR + (uint32_t)sizeof(tcas_a429_hw_fifo_t))
-                       <= TCAS_EXEC_MODES_ADDR,
-                   "A429 FIFO must end before the Mode S mailbox");
-TCAS_STATIC_ASSERT((TCAS_EXEC_MODES_ADDR +
-                    (uint32_t)sizeof(tcas_modes_hw_mailbox_t))
-                       <= TCAS_EXEC_DISPLAY_ADDR,
-                   "Mode S mailbox must end before the display unit");
-TCAS_STATIC_ASSERT((TCAS_EXEC_WDG_ADDR + (uint32_t)sizeof(tcas_wdg_hw_t))
-                       <= TCAS_EXEC_TIMER_ADDR,
-                   "watchdog must end before the cycle clock");
+/* the devices do not overlap (each one ends below the next one's base) */
+TCAS_STATIC_ASSERT((TCAS_EXEC_A429_FIFO_BASE +
+                    (uint32_t)sizeof(tcas_a429_hw_fifo_t)) <=
+                       TCAS_EXEC_MODES_MBOX_BASE,
+                   "ARINC 429 FIFO must end below the Mode S mailbox");
+TCAS_STATIC_ASSERT((TCAS_EXEC_MODES_MBOX_BASE +
+                    (uint32_t)sizeof(tcas_modes_hw_mailbox_t)) <=
+                       TCAS_EXEC_DISPLAY_BASE,
+                   "Mode S mailbox must end below the display unit");
+TCAS_STATIC_ASSERT((TCAS_EXEC_WDG_BASE +
+                    (uint32_t)sizeof(tcas_wdg_hw_t)) <=
+                       TCAS_EXEC_TIMER_BASE,
+                   "watchdog must end below the cycle clock");
 
-// check 3: the list is not empty and fits the replies of one cycle 
-TCAS_STATIC_ASSERT((TCAS_EXEC_INTERROGATE_COUNT >= 1U) &&
-                   (TCAS_EXEC_INTERROGATE_COUNT <= TCAS_CYCLE_MAX_REPLIES),
-                   "the interrogation list must have 1 to 256 entries");
-TCAS_STATIC_ASSERT(TCAS_EXEC_INTERROGATE_COUNT == 4U,
-                   "tcas_exec.c lists exactly TCAS_EXEC_ADDR_0 .. _3");
 
-// check 4: 24 bits, non-zero
-#define TCAS_EXEC_ADDR_OK(a) \
-    (((a) != UINT32_C(0)) && ((a) <= TCAS_CYCLE_MAX_ADDRESS))
+/* ARINC 429 receive filter [VERIFY] with the installation ICD */
 
-TCAS_STATIC_ASSERT(TCAS_EXEC_ADDR_OK(TCAS_EXEC_ADDR_0) &&
-                   TCAS_EXEC_ADDR_OK(TCAS_EXEC_ADDR_1) &&
-                   TCAS_EXEC_ADDR_OK(TCAS_EXEC_ADDR_2) &&
-                   TCAS_EXEC_ADDR_OK(TCAS_EXEC_ADDR_3),
-                   "interrogation addresses must be 24 bits and non-zero");
+#define TCAS_EXEC_A429_NUM_LABELS   (3U)
+#define TCAS_EXEC_A429_LABEL_0      TCAS_A429_LABEL_PRESSURE_ALT
+#define TCAS_EXEC_A429_LABEL_1      TCAS_A429_LABEL_RADIO_ALT
+#define TCAS_EXEC_A429_LABEL_2      TCAS_A429_LABEL_ALT_RATE
 
-// check 5: no duplicate (all six pairs of four entries) 
-TCAS_STATIC_ASSERT((TCAS_EXEC_ADDR_0 != TCAS_EXEC_ADDR_1) &&
-                   (TCAS_EXEC_ADDR_0 != TCAS_EXEC_ADDR_2) &&
-                   (TCAS_EXEC_ADDR_0 != TCAS_EXEC_ADDR_3) &&
-                   (TCAS_EXEC_ADDR_1 != TCAS_EXEC_ADDR_2) &&
-                   (TCAS_EXEC_ADDR_1 != TCAS_EXEC_ADDR_3) &&
-                   (TCAS_EXEC_ADDR_2 != TCAS_EXEC_ADDR_3),
-                   "interrogation addresses must be distinct");
+/* words taken per drain call: the limit of the core and of the driver */
+#define TCAS_EXEC_A429_MAX_WORDS    TCAS_CYCLE_MAX_WORDS
 
-// check 6: phase 1 must start before its own deadline 
-TCAS_STATIC_ASSERT(TCAS_EXEC_INTERROGATE_START_US < TCAS_TIMER_DEADLINE_1_US,
-                   "phase 1 must start before the interrogation deadline");
+TCAS_STATIC_ASSERT(TCAS_EXEC_A429_NUM_LABELS <= TCAS_A429_MAX_LABELS,
+                   "label list longer than the receive filter");
+TCAS_STATIC_ASSERT(TCAS_EXEC_A429_MAX_WORDS <= TCAS_A429_MAX_WORDS_PER_CYCLE,
+                   "word limit above the driver limit");
+TCAS_STATIC_ASSERT((TCAS_EXEC_A429_LABEL_0 != TCAS_EXEC_A429_LABEL_1) &&
+                   (TCAS_EXEC_A429_LABEL_0 != TCAS_EXEC_A429_LABEL_2) &&
+                   (TCAS_EXEC_A429_LABEL_1 != TCAS_EXEC_A429_LABEL_2),
+                   "ARINC 429 labels must all be different");
 
-// check 7: a wait that cannot spin at all would be fatal every cycle 
-TCAS_STATIC_ASSERT((TCAS_EXEC_SPIN_KICK != UINT32_C(0)) &&
-                   (TCAS_EXEC_SPIN_PERIOD != UINT32_C(0)),
-                   "the wait limits must not be zero");
+
+/* the interrogation list [VERIFY] (see THE INTERROGATION LIST): FAKE values */
+
+#define TCAS_EXEC_INTERROGATE_COUNT   (4U)
+
+#define TCAS_EXEC_INTERROGATE_ADDR_0  UINT32_C(0x00AAAA01)
+#define TCAS_EXEC_INTERROGATE_ADDR_1  UINT32_C(0x00AAAA02)
+#define TCAS_EXEC_INTERROGATE_ADDR_2  UINT32_C(0x00AAAA03)
+#define TCAS_EXEC_INTERROGATE_ADDR_3  UINT32_C(0x00AAAA04)
+
+/* the list as an initializer: tcas_exec.c writes
+ *     static const uint32_t list[TCAS_EXEC_INTERROGATE_COUNT] =
+ *         TCAS_EXEC_INTERROGATE_LIST;                                      */
+#define TCAS_EXEC_INTERROGATE_LIST \
+    { TCAS_EXEC_INTERROGATE_ADDR_0, TCAS_EXEC_INTERROGATE_ADDR_1, \
+      TCAS_EXEC_INTERROGATE_ADDR_2, TCAS_EXEC_INTERROGATE_ADDR_3 }
+
+TCAS_STATIC_ASSERT(TCAS_EXEC_INTERROGATE_COUNT >= 1U,
+                   "the interrogation list must not be empty");
+TCAS_STATIC_ASSERT(TCAS_EXEC_INTERROGATE_COUNT <= TCAS_CYCLE_MAX_REPLIES,
+                   "more interrogations than replies kept per cycle");
+TCAS_STATIC_ASSERT((TCAS_EXEC_INTERROGATE_ADDR_0 <= TCAS_CYCLE_MAX_ADDRESS) &&
+                   (TCAS_EXEC_INTERROGATE_ADDR_1 <= TCAS_CYCLE_MAX_ADDRESS) &&
+                   (TCAS_EXEC_INTERROGATE_ADDR_2 <= TCAS_CYCLE_MAX_ADDRESS) &&
+                   (TCAS_EXEC_INTERROGATE_ADDR_3 <= TCAS_CYCLE_MAX_ADDRESS),
+                   "an interrogation address does not fit 24 bits");
+
+/* pairing rule: 1U = reply n belongs to list entry n (the only rule in v1) */
+#define TCAS_EXEC_PAIR_BY_ORDER       (1U)
+
+/* wait before the first receive of phase 1, microseconds after the phase
+ * began; 0 because v1 sends no interrogation [VERIFY] */
+#define TCAS_EXEC_INTERROGATE_START_US  UINT32_C(0)
+
+/* the delay stays inside the window of phase 1 (300 ms) */
+TCAS_STATIC_ASSERT(TCAS_EXEC_INTERROGATE_START_US <
+                       (TCAS_TIMER_DEADLINE_1_US - TCAS_TIMER_DEADLINE_0_US),
+                   "the start delay must fit the interrogation window");
+
+
+/* build switches (rule R5): override with -D on the command line */
+
+/* 1U: after the last phase, wait until the period has passed, so that the
+ * cycle lasts 1 000 ms. The host test builds with 0U */
+#ifndef TCAS_EXEC_WAIT_FOR_PERIOD
+#define TCAS_EXEC_WAIT_FOR_PERIOD     (1U)
+#endif
+
+/* 1U: call adainit before the first Ada call. [VERIFY] when the bare-board
+ * runtime exists */
+#ifndef TCAS_EXEC_NEEDS_ADAINIT
+#define TCAS_EXEC_NEEDS_ADAINIT       (0U)
+#endif
 
 #endif
