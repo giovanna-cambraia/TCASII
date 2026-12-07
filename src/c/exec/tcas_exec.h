@@ -199,9 +199,16 @@ typedef uint8_t tcas_exec_status_t;
 #endif
 
 /*
- * called once per poll of a wait. The host test defines it to advance a fake
- * clock; on the target it does nothing
+ * called once per poll of a wait. On the target it does nothing. The host
+ * test builds with -DTCAS_EXEC_HOST_POLL: the hook is then
+ * tcas_exec_host_poll, a function that the test defines to advance a fake
+ * clock
  */
+#if defined(TCAS_EXEC_HOST_POLL)
+void tcas_exec_host_poll(void);
+#define TCAS_EXEC_POLL_HOOK()  tcas_exec_host_poll()
+#endif
+
 #ifndef TCAS_EXEC_POLL_HOOK
 #define TCAS_EXEC_POLL_HOOK()  ((void)0)
 #endif

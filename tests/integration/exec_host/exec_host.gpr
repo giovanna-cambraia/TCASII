@@ -1,0 +1,108 @@
+--  ===========================================================================
+--  TCAS II - Traffic Alert and Collision Avoidance System
+--  ===========================================================================
+--  File        : tests/integration/exec_host/exec_host.gpr
+--  Module      : GNAT project of the host test of the cyclic executive
+--  Language    : GNAT project syntax
+--  Assurance   : DO-178C Software Level B (target), verification artifact
+--
+--  PURPOSE
+--    Builds, for the HOST, the program that tests the executive against fake
+--    devices and the REAL Ada core: the executive, the three drivers, the
+--    watchdog and clock HAL, the privilege-switch layer in its host form,
+--    Unity, the test (C), and the Ada core through Tcas.Cycle_Api. The
+--    program is exec_host_main.exe; its Ada main calls the C test.
+--
+--  HOW IT IS BUILT
+--    * The project imports tcas2.gpr, so the Ada units, their switches and
+--      their object directory are the ones of the main project. They are
+--      compiled once, in build/obj.
+--    * Every C source folder that the executive needs is a source folder
+--      here, so gprbuild finds both the .c and the .h files. The folders
+--      are listed one by one (no "/**"), so a stray file elsewhere is never
+--      compiled by accident.
+--    * Three C files are EXCLUDED because they only make sense on the
+--      target: tcas_bsp_mpu.c (the real MPU instructions), tcas_mpu.c and
+--      tcas_memmap.c (they call the port functions that tcas_bsp_mpu.c
+--      defines). The host executive never programs the MPU: tcas_boot is
+--      compiled out of startup.c by -DTCAS_EL0_HOST_TEST. Their own tests
+--      (test_mpu, test_memmap, test_bsp_mpu) cover them.
+--    * Build products go to build/host/obj and build/bin. Nothing is written
+--      into src/ or tests/.
+--
+--  THE C SWITCHES
+--    -DTCAS_EL0_HOST_TEST   the trampoline calls the drivers directly, no
+--                           privilege switch, no region checks (rule R8 of
+--                           tcas_el0.h); startup.c has no assembler and no
+--                           boot in this build
+--    -DTCAS_EXEC_HOST_POLL  the executive calls tcas_exec_host_poll once per
+--                           poll of a wait; test_exec.c defines it to advance
+--                           a fake clock, so a cycle takes no real second
+--    No path appears in any C switch: gprbuild runs the compilers from the
+--    object directory, so a relative path in a switch would not be found.
+--
+--  DESIGN RULES
+--    R1  Nothing of the target is built here: no ARM compiler, no linker
+--        script, no startup assembler.
+--    R2  What this proves is the PLUMBING: order of phases, hand-over of
+--        words and replies, status handling, the wait and the kick, the FAIL
+--        path. It does NOT prove the privilege switch or the MPU.
+--    R3  One executable, one Ada main, one C test entry (tcas_exec_test_main).
+--
+--  USAGE (from the project root)
+--    gprbuild -P tests/integration/exec_host/exec_host.gpr -c    compile only
+--    gprbuild -P tests/integration/exec_host/exec_host.gpr       build
+--    build/bin/exec_host_main.exe                                run
+--    gprclean -P tests/integration/exec_host/exec_host.gpr       clean
+
+with "../../../tcas2.gpr";
+
+project Exec_Host is
+
+   for Languages use ("Ada", "C");
+
+   --  paths are relative to THIS file
+   for Source_Dirs use
+     (".",                                   --  exec_host_main.adb, test_exec.c
+      "../../unity",                         --  Unity
+      "../../../src/c/common",
+      "../../../src/c/exec",
+      "../../../src/c/hal/mpu",              --  headers only (see above)
+      "../../../src/c/hal/timer",
+      "../../../src/c/hal/watchdog",
+      "../../../src/c/bsp/cortex_r52",       --  startup.c and its headers
+      "../../../src/c/drivers/arinc429",
+      "../../../src/c/drivers/modes_s",
+      "../../../src/c/drivers/display");
+
+   for Excluded_Source_Files use
+     ("tcas_bsp_mpu.c", "tcas_mpu.c", "tcas_memmap.c");
+
+   for Main use ("exec_host_main.adb");
+
+   for Object_Dir use "../../../build/host/obj";
+   for Exec_Dir   use "../../../build/bin";
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+
+      for Default_Switches ("Ada") use
+        ("-gnat2012",
+         "-gnatwa",
+         "-gnatyg",
+         "-gnato",
+         "-fstack-check",
+         "-g");
+
+      for Default_Switches ("C") use
+        ("-std=c11",
+         "-Wall",
+         "-Wextra",
+         "-Wpedantic",
+         "-g",
+         "-DTCAS_EL0_HOST_TEST",
+         "-DTCAS_EXEC_HOST_POLL");
+
+   end Compiler;
+
+end Exec_Host;
