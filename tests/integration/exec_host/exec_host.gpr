@@ -38,6 +38,10 @@
 --    -DTCAS_EXEC_HOST_POLL  the executive calls tcas_exec_host_poll once per
 --                           poll of a wait; test_exec.c defines it to advance
 --                           a fake clock, so a cycle takes no real second
+--    -DTCAS_EXEC_MAX_WAIT_POLLS=20000U
+--                           a wait gives up after 20 000 polls instead of
+--                           100 million, so the stopped-clock test ends at
+--                           once; a normal cycle needs 1 000 polls
 --    No path appears in any C switch: gprbuild runs the compilers from the
 --    object directory, so a relative path in a switch would not be found.
 --
@@ -76,7 +80,8 @@ project Exec_Host is
       "../../../src/c/drivers/display");
 
    for Excluded_Source_Files use
-     ("tcas_bsp_mpu.c", "tcas_mpu.c", "tcas_memmap.c");
+     ("tcas_bsp_mpu.c", "tcas_mpu.c", "tcas_memmap.c",
+      "check_timer_consts.c");
 
    for Main use ("exec_host_main.adb");
 
@@ -101,7 +106,8 @@ project Exec_Host is
          "-Wpedantic",
          "-g",
          "-DTCAS_EL0_HOST_TEST",
-         "-DTCAS_EXEC_HOST_POLL");
+         "-DTCAS_EXEC_HOST_POLL",
+         "-DTCAS_EXEC_MAX_WAIT_POLLS=20000U");
 
    end Compiler;
 
