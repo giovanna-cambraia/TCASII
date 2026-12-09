@@ -99,7 +99,8 @@ package body Tcas.Cycle_Api is
 
    --  Saturating increment (rule R9).
    function Sat_Inc (N : Natural) return Natural is
-     (if N = Natural'Last then N else N + 1);
+     (if N = Natural'Last then N else N + 1)
+   with Global => null;
 
    --  True when the selected track of the last Run, if any, is an active
    --  one. The range test makes the table index safe by itself.
@@ -199,7 +200,7 @@ package body Tcas.Cycle_Api is
          if Result.Status /= Prs.Parsed then
             Ctx.Parse_Rejected_Total := Sat_Inc (Ctx.Parse_Rejected_Total);
             Status := Status_Reply_Rejected;
-         elsif Ctx.Reply_Count >= Reply_Total'Last then
+         elsif Ctx.Reply_Count = Reply_Total'Last then
             Ctx.Buffer_Dropped_Total := Sat_Inc (Ctx.Buffer_Dropped_Total);
             Status := Status_Buffer_Full;
          else
