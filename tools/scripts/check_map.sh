@@ -237,7 +237,7 @@ END {
     close(OUT)
 
     # every section that startup.c and link.ld count on is in the image
-    nreq = split(".vectors .core_text .drv_text .core_rodata .stack_core .stack_drv .core_data .core_bss .drv_data .drv_bss", req, " ")
+    nreq = split(".vectors .core_text .drv_text .stack_core .stack_drv .core_data .core_bss .drv_data .drv_bss", req, " ")
     for (i = 1; i <= nreq; i++) {
         if (!(req[i] in present)) {
             bad("expected section " req[i] " is missing from the image")

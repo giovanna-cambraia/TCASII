@@ -64,6 +64,10 @@
  *       call goes straight to the driver function. It exists so the
  *       executive can be tested on the host. It proves the call plumbing,
  *       never the isolation.
+ *       The host build also skips the pointer-region checks (ORDER OF
+ *       CHECKS 4 and 5, and the DATA_CORE check of tcas_el0_init),
+ *       because host addresses are not target addresses.
+ *       tcas_el0_in_driver_region itself still works on the host.
  *
  * ORDER OF CHECKS (internal path, the first failure wins)
  *   1 arguments non-NULL                       ERR_NULL
@@ -200,8 +204,9 @@ typedef struct
 /*
  * tcas_el0_init
  *   prepares the context (all zero, initialized = 1U) and registers it for
- *   the SVC handler (DEV-1). Returns TCAS_EL0_OK or TCAS_EL0_ERR_NULL; on
- *   NULL nothing is written
+ *   the SVC handler (DEV-1). Returns TCAS_EL0_OK, TCAS_EL0_ERR_NULL or, on
+ *   the target build only, TCAS_EL0_ERR_POINTER when ctx is not inside
+ *   DATA_CORE; on an error nothing is written
 */
 tcas_el0_status_t tcas_el0_init(tcas_el0_ctx_t * ctx);
 
@@ -211,8 +216,9 @@ tcas_el0_status_t tcas_el0_init(tcas_el0_ctx_t * ctx);
  *   run the driver function of the same name in unprivileged mode, with the
  *   fields of the argument block as its arguments, and store its return
  *   value in args->driver_status. Return the first failing check of ORDER
- *   OF CHECKS or TCAS_EL0_OK. On any error NO driver code ran and
- *   args->driver_status is TCAS_EL0_NOT_RUN
+ *   OF CHECKS or TCAS_EL0_OK. On any error NO driver code ran. If args
+ *   is NULL or its block is not inside DATA_DRV, args is not written;
+ *   for every other error args->driver_status is TCAS_EL0_NOT_RUN
 */
 tcas_el0_status_t tcas_el0_a429_drain(tcas_el0_ctx_t * ctx,
                                       tcas_el0_a429_args_t * args);

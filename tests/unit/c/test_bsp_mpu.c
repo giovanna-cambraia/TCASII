@@ -620,8 +620,11 @@ void test_program_twice(void)
     {
         TEST_ASSERT_EQUAL_UINT32(first_kind[i], ev_kind[i]);
 
-        /* the only value that differs is the write that turns the MPU off:
-         * the first program found 0x00C70839, the second found 0x00C50839 */
+        /* three values differ, because the second program starts from the
+         * state the first one left (background region off): events 0 and
+         * 1 (the disable reads and writes SCTLR) and event 70 (the enable
+         * reads what the disable wrote). Every other event, including
+         * the write at event 71, is equal */
         if (i == 1U)
         {
             TEST_ASSERT_EQUAL_HEX32(UINT32_C(0x00C70838), first_val[i]);
@@ -631,6 +634,11 @@ void test_program_twice(void)
         {
             TEST_ASSERT_EQUAL_HEX32(UINT32_C(0x00C70839), first_val[i]);
             TEST_ASSERT_EQUAL_HEX32(UINT32_C(0x00C50839), ev_val[i]);
+        }
+        else if (i == 70U)
+        {
+            TEST_ASSERT_EQUAL_HEX32(UINT32_C(0x00C70838), first_val[i]);
+            TEST_ASSERT_EQUAL_HEX32(UINT32_C(0x00C50838), ev_val[i]);
         }
         else
         {
