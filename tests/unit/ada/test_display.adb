@@ -120,6 +120,8 @@ procedure Test_Display is
    use type Dp.Display_Frame;
    use type Rs.RA_Event;
    use type Ty.Threat_Class;
+   use type Ty.Altitude_Ft;
+   use type Ty.Vertical_Rate_Fpm;
 
    --  Test bookkeeping
 

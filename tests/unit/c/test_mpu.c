@@ -667,10 +667,10 @@ void test_overlap_identical_and_nested(void)
 void test_overlap_one_granule_and_adjacent(void)
 {
     /* they share exactly one 64-byte granule: 0x10040 .. 0x1007F */
-    make_two(&tbl, 0x10000U, 0x1007FU, 0x10040U, 0x1009FU);
+    make_two(&tbl, 0x10000U, 0x1007FU, 0x10040U, 0x100BFU);
     expect_validate(&tbl, TCAS_MPU_ERR_OVERLAP, 1U);
 
-    make_two(&tbl, 0x10040U, 0x1009FU, 0x10000U, 0x1007FU);
+    make_two(&tbl, 0x10040U, 0x100BFU, 0x10000U, 0x1007FU);
     expect_validate(&tbl, TCAS_MPU_ERR_OVERLAP, 1U);
 
     /* adjacent regions share nothing, in either order */
