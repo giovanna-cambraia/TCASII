@@ -106,7 +106,7 @@ is
      Global => null,
      Pre    => Raw <= Port.Data_Max,
      Post   => Sign_Extend'Result in -Sign_Value .. Sign_Value - 1;
-     
+
    --  Signed field divided by a positive divisor, truncated toward zero.
    function Scale (Raw : Port.U32; Divisor : Positive) return Integer is
      (Sign_Extend (Raw) / Divisor)

@@ -106,7 +106,6 @@ package body Tcas.A429_Decoder is
       return Result;
    end Decode_Altitude;
 
-
    --  Public decoders
 
    function Decode_Pressure_Altitude (W : Port.Word)
